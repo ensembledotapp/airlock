@@ -1,0 +1,8 @@
+{
+  "name": "airlock-runner-tools",
+  "private": true,
+  "description": "Pinned CLI tools for the Airlock runner image. Installed with `npm ci` from package-lock.json (exact versions, integrity hashes).",
+  "dependencies": {
+    "wrangler": "4.171.1"
+  }
+}

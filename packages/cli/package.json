@@ -1,0 +1,19 @@
+{
+  "name": "@ensemble-airlock/cli",
+  "version": "0.1.0",
+  "description": "Airlock CLI & stdio MCP bridge for coding agents (serve, mcp, probe, query, sql, approve).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "airlock": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/__tests__/*.test.ts"
+  },
+  "dependencies": {
+    "@ensemble-airlock/contracts": "workspace:*",
+    "@ensemble-airlock/server": "workspace:*"
+  }
+}

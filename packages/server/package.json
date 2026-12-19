@@ -1,0 +1,27 @@
+{
+  "name": "@ensemble-airlock/server",
+  "version": "0.1.0",
+  "description": "Standalone modular Airlock HTTP + MCP server (choose any subset of sql, cli, mcp, observe).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/__tests__/*.test.ts"
+  },
+  "dependencies": {
+    "@ensemble-airlock/contracts": "workspace:*",
+    "@ensemble-airlock/core": "workspace:*",
+    "@ensemble-airlock/telemetry": "workspace:*"
+  },
+  "devDependencies": {
+    "@ensemble-airlock/observe-node": "workspace:*"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "@ensemble-airlock/contracts",
+  "version": "0.1.0",
+  "description": "Shared Zod contracts for Airlock (governed production access, live observations, and agent-native telemetry).",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./src/index.ts"
+    },
+    "./airlock": {
+      "types": "./dist/airlock.d.ts",
+      "import": "./dist/airlock.js",
+      "default": "./src/airlock.ts"
+    },
+    "./observe": {
+      "types": "./dist/observe.d.ts",
+      "import": "./dist/observe.js",
+      "default": "./src/observe.ts"
+    },
+    "./telemetry": {
+      "types": "./dist/telemetry.d.ts",
+      "import": "./dist/telemetry.js",
+      "default": "./src/telemetry.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/__tests__/*.test.ts"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}

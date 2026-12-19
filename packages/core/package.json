@@ -1,0 +1,23 @@
+{
+  "name": "@ensemble-airlock/core",
+  "version": "0.1.0",
+  "description": "Zero-framework Airlock engine: SQL guard, CLI policy, SSRF target guard, PII/secret redaction, Live Observation control plane, human approvals, and SQLite/Memory stores.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/__tests__/*.test.ts"
+  },
+  "dependencies": {
+    "@ensemble-airlock/contracts": "workspace:*",
+    "postgres": "^3.4.5"
+  }
+}

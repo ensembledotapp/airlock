@@ -1,0 +1,28 @@
+{
+  "name": "@ensemble-airlock/observe-node",
+  "version": "0.1.0",
+  "description": "MIT-licensed zero-deploy Live Observations SDK for Node.js & TypeScript (declarative probes, safe path reads, PII redaction, circuit breaker, OTLP output).",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./src/index.ts"
+    },
+    "./register": {
+      "types": "./dist/register.d.ts",
+      "import": "./dist/register.js",
+      "default": "./src/register.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/__tests__/*.test.ts"
+  },
+  "dependencies": {
+    "@ensemble-airlock/contracts": "workspace:*",
+    "typescript": "^5.8.3"
+  }
+}

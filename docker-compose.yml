@@ -1,0 +1,28 @@
+services:
+  airlock:
+    image: node:22-slim
+    working_dir: /app
+    command: ["node", "packages/cli/dist/index.js", "serve", "--host", "0.0.0.0", "--port", "7440", "--db", "/data/airlock.db"]
+    ports:
+      - "7440:7440"
+    environment:
+      AIRLOCK_MODULES: "${AIRLOCK_MODULES:-sql,cli,mcp,observe}"
+      AIRLOCK_ADMIN_TOKEN: "${AIRLOCK_ADMIN_TOKEN:-change-me-admin}"
+      AIRLOCK_AGENT_TOKEN: "${AIRLOCK_AGENT_TOKEN:-change-me-agent}"
+      AIRLOCK_INGEST_TOKEN: "${AIRLOCK_INGEST_TOKEN:-change-me-ingest}"
+      AIRLOCK_RUNNER_URL: "http://airlock-runner:7441"
+      AIRLOCK_RUNNER_TOKEN: "${AIRLOCK_RUNNER_TOKEN:-change-me-runner}"
+    volumes:
+      - ./:/app:ro
+      - airlock_data:/data
+    depends_on:
+      - airlock-runner
+
+  airlock-runner:
+    build: ./runner
+    environment:
+      AIRLOCK_RUNNER_TOKEN: "${AIRLOCK_RUNNER_TOKEN:-change-me-runner}"
+      PORT: "7441"
+
+volumes:
+  airlock_data:
