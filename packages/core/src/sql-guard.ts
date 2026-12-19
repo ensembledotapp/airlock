@@ -96,7 +96,7 @@ export function assertReadOnlySql(sql: string, denyTables: readonly string[] = [
 
   const stripped = stripSqlCommentsAndStrings(trimmed).trim();
   if (stripped.includes(";")) {
-    throw new AirlockError("sql_not_read_only", "Multi-statement SQL queries are not allowed in read-only mode.");
+    throw new AirlockError("sql_not_read_only", "Multiple SQL statements are not allowed through Airlock.");
   }
 
   const upper = stripped.toUpperCase();
@@ -131,7 +131,7 @@ export function assertReadOnlySql(sql: string, denyTables: readonly string[] = [
       const ref = m[1]!.replace(/"/g, "").toLowerCase();
       const base = ref.includes(".") ? ref.slice(ref.lastIndexOf(".") + 1) : ref;
       if (normalizedTables.includes(ref) || normalizedTables.includes(base)) {
-        throw new AirlockError("table_denied", `Access to table "${ref}" is denied by Airlock target policy.`, { table: ref });
+        throw new AirlockError("table_denied", `Table "${ref}" is blocked by this Airlock target's deny list.`, { table: ref });
       }
     }
   }
