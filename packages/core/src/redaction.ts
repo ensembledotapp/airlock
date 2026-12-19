@@ -209,3 +209,6 @@ export function capOutputBytes(text: string, maxBytes: number): { text: string; 
   }
   return { text: `${slice}\n...[truncated by Airlock byte cap]`, truncated: true };
 }
+
+export const shouldRedactColumn = shouldRedactKey;
+export const truncateBytes = capOutputBytes;

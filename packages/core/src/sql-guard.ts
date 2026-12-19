@@ -90,17 +90,16 @@ export function stripSqlCommentsAndStrings(sql: string): string {
   return out;
 }
 
-export function assertReadOnlySql(sql: string, denyTables: readonly string[] = []): void {
-  const trimmed = sql.trim();
+export function assertReadOnlySql(sql: string, denyTables: readonly string[] = []): string {
+  const trimmed = sql.trim().replace(/;+\s*$/, "");
   if (!trimmed) throw new AirlockError("invalid_input", "SQL query cannot be empty.");
 
   const stripped = stripSqlCommentsAndStrings(trimmed).trim();
-  const withoutTrailingSemicolons = stripped.replace(/;+\s*$/, "");
-  if (withoutTrailingSemicolons.includes(";")) {
+  if (stripped.includes(";")) {
     throw new AirlockError("sql_not_read_only", "Multi-statement SQL queries are not allowed in read-only mode.");
   }
 
-  const upper = withoutTrailingSemicolons.toUpperCase();
+  const upper = stripped.toUpperCase();
   if (!/^(?:\(*\s*)?(SELECT|WITH|EXPLAIN|SHOW|VALUES)\b/.test(upper)) {
     throw new AirlockError("sql_not_read_only", "Read-only queries must start with SELECT, WITH, EXPLAIN, SHOW, or VALUES.");
   }
@@ -122,15 +121,20 @@ export function assertReadOnlySql(sql: string, denyTables: readonly string[] = [
     throw new AirlockError("sql_not_read_only", "Row-locking FOR UPDATE / FOR SHARE clauses are not allowed in read-only mode.");
   }
 
-  const normalizedTables = denyTables.map((t) => t.trim().toLowerCase()).filter(Boolean);
+  const normalizedTables = denyTables
+    .map((t) => t.trim().toLowerCase().replace(/^"|"$/g, ""))
+    .filter(Boolean);
   if (normalizedTables.length > 0) {
-    const lower = withoutTrailingSemicolons.toLowerCase().replace(/"/g, "");
-    for (const table of normalizedTables) {
-      const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const re = new RegExp(`(?:\\bfrom|\\bjoin|,)\\s+(?:[a-z0-9_]+\\.)?${escaped}\\b`, "i");
-      if (re.test(lower)) {
-        throw new AirlockError("table_denied", `Access to table "${table}" is denied by Airlock target policy.`);
+    const refRe = /(?:(?:\b(?:FROM|JOIN|TABLE)\s+(?:ONLY\s+)?)|,\s*)([A-Za-z0-9_."]+)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = refRe.exec(stripped)) !== null) {
+      const ref = m[1]!.replace(/"/g, "").toLowerCase();
+      const base = ref.includes(".") ? ref.slice(ref.lastIndexOf(".") + 1) : ref;
+      if (normalizedTables.includes(ref) || normalizedTables.includes(base)) {
+        throw new AirlockError("table_denied", `Access to table "${ref}" is denied by Airlock target policy.`, { table: ref });
       }
     }
   }
+
+  return trimmed;
 }

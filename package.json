@@ -6,6 +6,7 @@
     "node": ">=22.15.0"
   },
   "scripts": {
+    "prepare": "pnpm -r build",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

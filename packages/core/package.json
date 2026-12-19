@@ -12,6 +12,7 @@
     }
   },
   "scripts": {
+    "prepare": "pnpm --dir ../.. build",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test src/__tests__/*.test.ts"
