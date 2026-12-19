@@ -1,0 +1,8 @@
+[package]
+name = "airlock-observe"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-dependency Live Observations SDK for Rust (safe declarative probes, PII redaction, circuit breaker, OTLP/HTTP)."
+
+[dependencies]

@@ -6,5 +6,8 @@ export * from "./pg-target-guard.js";
 export * from "./cli-policy.js";
 export * from "./crypto.js";
 export * from "./store.js";
+export * from "./postgres-store.js";
+export * from "./notifier.js";
+export * from "./mcp-presets.js";
 export * from "./executors.js";
 export * from "./service.js";

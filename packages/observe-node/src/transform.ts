@@ -139,3 +139,43 @@ export function createObserveVitePlugin(opts: { rootDir?: string; include?: RegE
     },
   };
 }
+
+/** esbuild plugin for zero-config build-time Live Observation guards. */
+export function createObserveEsbuildPlugin(opts: { rootDir?: string; filter?: RegExp } = {}) {
+  const filter = opts.filter ?? /\.[cm]?[jt]sx?$/;
+  const root = (opts.rootDir ?? process.cwd()).replace(/\\/g, "/").replace(/\/$/, "");
+  return {
+    name: "airlock-observe",
+    setup(build: {
+      onLoad(
+        options: { filter: RegExp },
+        callback: (args: { path: string }) => Promise<{ contents: string; loader: string } | null | undefined>,
+      ): void;
+    }) {
+      build.onLoad({ filter }, async (args) => {
+        if (args.path.includes("node_modules")) return null;
+        const { readFile } = await import("node:fs/promises");
+        const source = await readFile(args.path, "utf8");
+        const norm = args.path.replace(/\\/g, "/");
+        const rel = norm.startsWith(`${root}/`) ? norm.slice(root.length + 1) : norm;
+        const res = instrumentSource(source, rel);
+        if (res.instrumentedSymbols.length === 0) return null;
+        const ext = norm.split(".").pop() ?? "ts";
+        const loader = ext === "tsx" ? "tsx" : ext === "jsx" ? "jsx" : ext === "ts" || ext === "mts" || ext === "cts" ? "ts" : "js";
+        return { contents: res.code, loader };
+      });
+    },
+  };
+}
+
+/** Webpack / Next.js loader function & config helper (`withAirlockObserve(nextConfig)`). */
+export function createObserveWebpackLoader(opts: { rootDir?: string } = {}) {
+  const root = (opts.rootDir ?? process.cwd()).replace(/\\/g, "/").replace(/\/$/, "");
+  return function airlockObserveLoader(this: { resourcePath?: string }, source: string): string {
+    const file = (this.resourcePath ?? "").replace(/\\/g, "/");
+    if (!file || file.includes("node_modules")) return source;
+    const rel = file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file;
+    const res = instrumentSource(source, rel);
+    return res.instrumentedSymbols.length > 0 ? res.code : source;
+  };
+}

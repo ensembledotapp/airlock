@@ -1,28 +1,45 @@
 services:
   airlock:
-    image: node:22-slim
-    working_dir: /app
-    command: ["node", "packages/cli/dist/index.js", "serve", "--host", "0.0.0.0", "--port", "7440", "--db", "/data/airlock.db"]
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "7440:7440"
     environment:
-      AIRLOCK_MODULES: "${AIRLOCK_MODULES:-sql,cli,mcp,observe}"
-      AIRLOCK_ADMIN_TOKEN: "${AIRLOCK_ADMIN_TOKEN:-change-me-admin}"
-      AIRLOCK_AGENT_TOKEN: "${AIRLOCK_AGENT_TOKEN:-change-me-agent}"
-      AIRLOCK_INGEST_TOKEN: "${AIRLOCK_INGEST_TOKEN:-change-me-ingest}"
-      AIRLOCK_RUNNER_URL: "http://airlock-runner:7441"
-      AIRLOCK_RUNNER_TOKEN: "${AIRLOCK_RUNNER_TOKEN:-change-me-runner}"
+      AIRLOCK_HOST: 0.0.0.0
+      AIRLOCK_PORT: 7440
+      # Enable any subset: sql,cli,mcp,observe
+      AIRLOCK_MODULES: ${AIRLOCK_MODULES:-sql,cli,mcp,observe}
+      # Default single-node SQLite on persistent volume (override with AIRLOCK_DATABASE_URL for Postgres HA)
+      AIRLOCK_DB_PATH: /data/airlock.db
+      AIRLOCK_TELEMETRY_DB_PATH: /data/telemetry.db
+      AIRLOCK_DATABASE_URL: ${AIRLOCK_DATABASE_URL:-}
+      AIRLOCK_CLICKHOUSE_URL: ${AIRLOCK_CLICKHOUSE_URL:-}
+      AIRLOCK_OTLP_FORWARD_URL: ${AIRLOCK_OTLP_FORWARD_URL:-}
+      AIRLOCK_MASTER_KEY: ${AIRLOCK_MASTER_KEY:-change-me-in-production}
+      AIRLOCK_ADMIN_TOKEN: ${AIRLOCK_ADMIN_TOKEN:-airlock-dev-admin}
+      AIRLOCK_AGENT_TOKEN: ${AIRLOCK_AGENT_TOKEN:-airlock-dev-agent}
+      AIRLOCK_INGEST_TOKEN: ${AIRLOCK_INGEST_TOKEN:-airlock-dev-ingest}
+      AIRLOCK_WEBHOOK_URL: ${AIRLOCK_WEBHOOK_URL:-}
+      AIRLOCK_WEBHOOK_SECRET: ${AIRLOCK_WEBHOOK_SECRET:-}
+      AIRLOCK_RUNNER_URL: http://airlock-runner:7337
+      AIRLOCK_RUNNER_TOKEN: ${AIRLOCK_RUNNER_TOKEN:-airlock-dev-runner}
     volumes:
-      - ./:/app:ro
       - airlock_data:/data
     depends_on:
       - airlock-runner
 
   airlock-runner:
-    build: ./runner
+    build:
+      context: ./runner
+      dockerfile: Dockerfile
     environment:
-      AIRLOCK_RUNNER_TOKEN: "${AIRLOCK_RUNNER_TOKEN:-change-me-runner}"
-      PORT: "7441"
+      AIRLOCK_RUNNER_BIND: 0.0.0.0
+      AIRLOCK_RUNNER_PORT: 7337
+      AIRLOCK_RUNNER_TOKEN: ${AIRLOCK_RUNNER_TOKEN:-airlock-dev-runner}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
 
 volumes:
   airlock_data:

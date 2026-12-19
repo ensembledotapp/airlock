@@ -8,6 +8,7 @@
 import type { ActiveObservationRecord, ObservationPollResponse, ObservationSpec } from "@ensemble-airlock/contracts";
 import { newSpanId, newTraceId, nowUnixNano, OtlpHttpExporter } from "./otlp-exporter.js";
 import { captureAttributes, evaluatePredicates, readSafePath, type ProbeEvalContext } from "./safe-eval.js";
+import { getActiveTraceContext } from "./trace-context.js";
 
 export interface ObserveInitOptions {
   service: string;
@@ -134,12 +135,14 @@ export class ObservationRuntime {
 
     const startNano = nowUnixNano();
     const startHr = performance.now();
-    const traceId = newTraceId();
+    const activeCtx = getActiveTraceContext();
+    const traceId = activeCtx?.traceId ?? newTraceId();
+    const parentSpanId = activeCtx?.parentSpanId;
     const spanId = newSpanId();
 
     for (const rec of active) {
       if (rec.spec.at === "enter") {
-        this.evaluateAndEmit(rec.spec, { args, this: self }, { traceId, spanId, startNano, endNano: startNano, durationMs: 0, isError: false });
+        this.evaluateAndEmit(rec.spec, { args, this: self }, { traceId, spanId, parentSpanId, startNano, endNano: startNano, durationMs: 0, isError: false });
       }
     }
 
@@ -149,7 +152,7 @@ export class ObservationRuntime {
         const durationMs = performance.now() - startHr;
         for (const rec of active) {
           if (rec.spec.at === "return" || rec.spec.at === "span") {
-            this.evaluateAndEmit(rec.spec, { args, result, this: self }, { traceId, spanId, startNano, endNano, durationMs, isError: false });
+            this.evaluateAndEmit(rec.spec, { args, result, this: self }, { traceId, spanId, parentSpanId, startNano, endNano, durationMs, isError: false });
           }
         }
       },
@@ -158,7 +161,7 @@ export class ObservationRuntime {
         const durationMs = performance.now() - startHr;
         for (const rec of active) {
           if (rec.spec.at === "unwind" || rec.spec.at === "span") {
-            this.evaluateAndEmit(rec.spec, { args, error, this: self }, { traceId, spanId, startNano, endNano, durationMs, isError: true });
+            this.evaluateAndEmit(rec.spec, { args, error, this: self }, { traceId, spanId, parentSpanId, startNano, endNano, durationMs, isError: true });
           }
         }
       },
@@ -186,7 +189,7 @@ export class ObservationRuntime {
   private evaluateAndEmit(
     spec: ObservationSpec,
     ctx: ProbeEvalContext,
-    timing: { traceId: string; spanId: string; startNano: string; endNano: string; durationMs: number; isError: boolean },
+    timing: { traceId: string; spanId: string; parentSpanId?: string; startNano: string; endNano: string; durationMs: number; isError: boolean },
   ): void {
     const guard = this.checkRateAndBreaker(spec);
     if (!guard) return;
@@ -213,6 +216,7 @@ export class ObservationRuntime {
         this.exporter?.recordSpan({
           traceId: timing.traceId,
           spanId: timing.spanId,
+          parentSpanId: timing.parentSpanId,
           name: spec.emit.event ?? `${spec.target.symbol}`,
           startTimeUnixNano: timing.startNano,
           endTimeUnixNano: timing.endNano,
@@ -299,7 +303,13 @@ export class ObservationRuntime {
 }
 
 function normalizeMod(p: string): string {
-  return p.replace(/\\/g, "/").replace(/^\.\//, "");
+  // Normalize separators, leading `./`, compiled `dist/` prefix, and `.js`/`.mjs`/`.ts`/`.tsx` extensions
+  // so a probe written against `src/checkout.ts` matches `dist/checkout.js` transparently.
+  return p
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/^(dist|build)\//, "src/")
+    .replace(/\.[cm]?[jt]sx?$/, "");
 }
 
 export const defaultRuntime = new ObservationRuntime();

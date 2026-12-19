@@ -298,8 +298,14 @@ export class SqliteTelemetryStore implements TelemetryStore {
   }
 }
 
+import type { OtlpForwarder } from "./clickhouse.js";
+export * from "./clickhouse.js";
+
 export class TelemetryService {
-  constructor(private readonly store: TelemetryStore) {}
+  constructor(
+    private readonly store: TelemetryStore,
+    private readonly forwarder?: OtlpForwarder,
+  ) {}
 
   async ingestOtlpTraces(payload: unknown): Promise<{ accepted: number }> {
     const body = payload as {
@@ -344,6 +350,7 @@ export class TelemetryService {
       }
     }
     if (out.length > 0) await this.store.insertSpans(out);
+    if (this.forwarder) void this.forwarder.forward("traces", payload).catch(() => undefined);
     return { accepted: out.length };
   }
 
@@ -388,6 +395,7 @@ export class TelemetryService {
       }
     }
     if (out.length > 0) await this.store.insertLogs(out);
+    if (this.forwarder) void this.forwarder.forward("logs", payload).catch(() => undefined);
     return { accepted: out.length };
   }
 
@@ -456,6 +464,7 @@ export class TelemetryService {
       }
     }
     if (out.length > 0) await this.store.insertMetrics(out);
+    if (this.forwarder) void this.forwarder.forward("metrics", payload).catch(() => undefined);
     return { accepted: out.length };
   }
 

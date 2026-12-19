@@ -6,10 +6,13 @@ import {
   AirlockService,
   assertAllowedCliCommand,
   assertReadOnlySql,
+  buildTargetFromMcpPreset,
   checkPgTarget,
   isPublicAddress,
+  listMcpIntegrationPresets,
   redactRows,
   SqliteAirlockStore,
+  WebhookApprovalNotifier,
 } from "../index.js";
 
 describe("@ensemble-airlock/core security invariants", () => {
@@ -110,6 +113,39 @@ describe("@ensemble-airlock/core security invariants", () => {
     const polled = await observeSvc.pollObservations("s1", "checkout-api", "production");
     assert.equal(polled.observations.length, 1);
     assert.equal(polled.observations[0]!.id, "checkout.validate_postal");
+    store.close();
+  });
+
+  it("WebhookApprovalNotifier signs Slack-compatible payloads and MCP presets build safe targets", async () => {
+    const received: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const notifier = new WebhookApprovalNotifier({
+      url: "https://hooks.example.com/airlock",
+      secret: "whsec_test",
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        received.push({
+          url: String(url),
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        });
+        return new Response("ok", { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const store = new SqliteAirlockStore(":memory:");
+    const svc = new AirlockService({ store, encryptor: new AesGcmEncryptor("k"), notifier });
+    const admin = { scopeId: "s1", userId: "u1", callerKind: "human" as const, role: "admin" as const };
+    const agent = { scopeId: "s1", userId: "a1", callerKind: "agent" as const, role: "agent" as const };
+
+    assert.ok(listMcpIntegrationPresets().some((p) => p.id === "datadog"));
+    const ddSpec = buildTargetFromMcpPreset("datadog", { mcpUrl: "https://mcp.datadog.example/rpc" });
+    await svc.createTarget(admin, ddSpec);
+
+    const res = await svc.callMcpTool(agent, "datadog-prod", "mute_monitor", { id: 42 }, "Mute noisy monitor");
+    assert.equal(res.pendingApproval, true);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(received.length, 1);
+    assert.match(received[0]!.headers["x-airlock-signature-256"]!, /^sha256=[0-9a-f]{64}$/);
+    assert.match(String(received[0]!.body.text), /Approval requested/);
     store.close();
   });
 });

@@ -38,6 +38,7 @@ import {
   type AirlockPostgresExecutor,
 } from "./executors.js";
 import { checkPgTarget, type PgTargetGuardOptions } from "./pg-target-guard.js";
+import type { AirlockApprovalNotifier } from "./notifier.js";
 import { assertReadOnlySql } from "./sql-guard.js";
 import type { AirlockStore, StoredExecution, StoredTarget } from "./store.js";
 
@@ -57,6 +58,7 @@ export interface AirlockServiceDeps {
   cli?: AirlockCliExecutor;
   mcpProxy?: AirlockMcpProxyExecutor;
   pgGuard?: PgTargetGuardOptions;
+  notifier?: AirlockApprovalNotifier;
   now?: () => Date;
 }
 
@@ -355,7 +357,13 @@ export class AirlockService {
       targetSlug: target.slug,
       details: { executionId: exec.id, kind: payload.kind },
     });
-    return execToView(exec);
+    const view = execToView(exec);
+    void this.d.notifier?.notify({
+      type: "approval.requested",
+      execution: view,
+      summary: view.reason ?? `${payload.kind} proposal on ${target.slug}`,
+    }).catch(() => undefined);
+    return view;
   }
 
   async approveExecution(actor: AirlockActor, executionId: string): Promise<AirlockExecutionView> {
@@ -438,7 +446,14 @@ export class AirlockService {
         targetSlug: target.slug,
         details: { executionId: exec.id, status: "succeeded" },
       });
-      return execToView(done!);
+      const view = execToView(done!);
+      void this.d.notifier?.notify({
+        type: "approval.decided",
+        decision: "approved",
+        execution: view,
+        summary: view.reason ?? `Approved execution ${view.id}`,
+      }).catch(() => undefined);
+      return view;
     } catch (err) {
       await this.d.store.updateExecution(actor.scopeId, exec.id, {
         status: "failed",
@@ -459,7 +474,14 @@ export class AirlockService {
       deniedBy: actor.userId,
       decidedAt: this.now().toISOString(),
     });
-    return execToView(updated!);
+    const view = execToView(updated!);
+    void this.d.notifier?.notify({
+      type: "approval.decided",
+      decision: "denied",
+      execution: view,
+      summary: view.reason ?? `Denied execution ${view.id}`,
+    }).catch(() => undefined);
+    return view;
   }
 
   async listExecutions(actor: AirlockActor, status?: StoredExecution["status"]): Promise<AirlockExecutionView[]> {

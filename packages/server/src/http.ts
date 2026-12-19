@@ -9,13 +9,24 @@ import {
   AesGcmEncryptor,
   AirlockError,
   AirlockService,
+  buildTargetFromMcpPreset,
+  listMcpIntegrationPresets,
+  PostgresAirlockStore,
   RemoteAirlockCliExecutor,
   SqliteAirlockStore,
+  WebhookApprovalNotifier,
   type AirlockActor,
+  type AirlockApprovalNotifier,
   type AirlockStore,
   type PgTargetGuardOptions,
 } from "@ensemble-airlock/core";
-import { SqliteTelemetryStore, TelemetryService, type TelemetryStore } from "@ensemble-airlock/telemetry";
+import {
+  ClickHouseTelemetryStore,
+  OtlpForwarder,
+  SqliteTelemetryStore,
+  TelemetryService,
+  type TelemetryStore,
+} from "@ensemble-airlock/telemetry";
 import { buildAirlockMcpTools, handleMcpJsonRpc } from "./mcp.js";
 
 export interface AirlockServerOptions {
@@ -23,8 +34,23 @@ export interface AirlockServerOptions {
   host?: string;
   scopeId?: string;
   modules?: readonly AirlockModule[];
+  /** SQLite file path (or `:memory:`) when `databaseUrl` is not set. */
   dbPath?: string;
+  /** PostgreSQL connection string for production multi-replica control-plane persistence. */
+  databaseUrl?: string;
+  /** SQLite file path (or `:memory:`) for local telemetry when `clickhouseUrl` is not set. */
   telemetryDbPath?: string;
+  /** ClickHouse HTTP URL (e.g. `http://clickhouse:8123`) for production telemetry persistence. */
+  clickhouseUrl?: string;
+  clickhouseDatabase?: string;
+  clickhouseUser?: string;
+  clickhousePassword?: string;
+  /** Optional external OTLP/HTTP endpoint to forward incoming spans/logs/metrics (e.g. Datadog/Grafana/OTel Collector). */
+  otlpForwardUrl?: string;
+  otlpForwardHeaders?: Record<string, string>;
+  /** Optional Slack/generic webhook URL for approval notifications. */
+  webhookUrl?: string;
+  webhookSecret?: string;
   encryptionSecret?: string;
   adminToken: string;
   agentToken: string;
@@ -34,6 +60,7 @@ export interface AirlockServerOptions {
   pgGuard?: PgTargetGuardOptions;
   store?: AirlockStore;
   telemetryStore?: TelemetryStore;
+  notifier?: AirlockApprovalNotifier;
 }
 
 export interface RunningAirlockServer {
@@ -77,11 +104,52 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 export async function startAirlockServer(opts: AirlockServerOptions): Promise<RunningAirlockServer> {
   const modules = opts.modules && opts.modules.length > 0 ? opts.modules : AIRLOCK_MODULES;
   const scopeId = opts.scopeId ?? "default";
-  const ownedStore = opts.store ? null : new SqliteAirlockStore(opts.dbPath ?? ":memory:");
-  const store = opts.store ?? ownedStore!;
+
+  let ownedSqliteStore: SqliteAirlockStore | null = null;
+  let ownedPgStore: PostgresAirlockStore | null = null;
+  let store: AirlockStore;
+  if (opts.store) {
+    store = opts.store;
+  } else if (opts.databaseUrl) {
+    ownedPgStore = new PostgresAirlockStore({ connectionString: opts.databaseUrl });
+    await ownedPgStore.init();
+    store = ownedPgStore;
+  } else {
+    ownedSqliteStore = new SqliteAirlockStore(opts.dbPath ?? ":memory:");
+    store = ownedSqliteStore;
+  }
+
   const observeEnabled = modules.includes("observe");
-  const ownedTelStore = observeEnabled && !opts.telemetryStore ? new SqliteTelemetryStore(opts.telemetryDbPath ?? ":memory:") : null;
-  const telemetry = observeEnabled ? new TelemetryService(opts.telemetryStore ?? ownedTelStore!) : null;
+  let ownedSqliteTelStore: SqliteTelemetryStore | null = null;
+  let telemetry: TelemetryService | null = null;
+  if (observeEnabled) {
+    let telStore: TelemetryStore;
+    if (opts.telemetryStore) {
+      telStore = opts.telemetryStore;
+    } else if (opts.clickhouseUrl) {
+      const ch = new ClickHouseTelemetryStore({
+        url: opts.clickhouseUrl,
+        database: opts.clickhouseDatabase,
+        username: opts.clickhouseUser,
+        password: opts.clickhousePassword,
+      });
+      await ch.init();
+      telStore = ch;
+    } else {
+      ownedSqliteTelStore = new SqliteTelemetryStore(opts.telemetryDbPath ?? ":memory:");
+      telStore = ownedSqliteTelStore;
+    }
+    const forwarder = opts.otlpForwardUrl
+      ? new OtlpForwarder({ endpoint: opts.otlpForwardUrl, headers: opts.otlpForwardHeaders })
+      : undefined;
+    telemetry = new TelemetryService(telStore, forwarder);
+  }
+
+  const notifier =
+    opts.notifier ??
+    (opts.webhookUrl
+      ? new WebhookApprovalNotifier({ url: opts.webhookUrl, secret: opts.webhookSecret })
+      : undefined);
 
   const airlock = new AirlockService({
     store,
@@ -89,6 +157,7 @@ export async function startAirlockServer(opts: AirlockServerOptions): Promise<Ru
     enabledModules: modules,
     cli: opts.runnerUrl && opts.runnerToken ? new RemoteAirlockCliExecutor(opts.runnerUrl, opts.runnerToken) : undefined,
     pgGuard: opts.pgGuard,
+    notifier,
   });
 
   const mcpTools = buildAirlockMcpTools(airlock, telemetry);
@@ -157,7 +226,22 @@ export async function startAirlockServer(opts: AirlockServerOptions): Promise<Ru
         return sendJson(res, 200, reply);
       }
 
-      // ── Targets ───────────────────────────────────────────────────────────
+      // ── Targets & MCP Catalog Presets ─────────────────────────────────────
+      if (method === "GET" && url.pathname === "/api/mcp-presets") {
+        return sendJson(res, 200, { presets: listMcpIntegrationPresets() });
+      }
+      if (method === "POST" && url.pathname === "/api/targets/from-preset") {
+        const b = (await readJson(req)) as {
+          preset: string;
+          mcpUrl: string;
+          slug?: string;
+          name?: string;
+          extraReadTools?: string[];
+          extraWriteTools?: string[];
+        };
+        const spec = buildTargetFromMcpPreset(b.preset, b);
+        return sendJson(res, 201, { target: await airlock.createTarget(actor, spec) });
+      }
       if (method === "GET" && url.pathname === "/api/targets") {
         return sendJson(res, 200, { targets: await airlock.listTargets(actor) });
       }
@@ -268,8 +352,9 @@ export async function startAirlockServer(opts: AirlockServerOptions): Promise<Ru
     telemetry,
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      ownedStore?.close();
-      ownedTelStore?.close();
+      ownedSqliteStore?.close();
+      await ownedPgStore?.close();
+      ownedSqliteTelStore?.close();
     },
   };
 }

@@ -1,6 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { captureAttributes, evaluatePredicates, instrumentSource, readSafePath } from "../index.js";
+import {
+  captureAttributes,
+  evaluatePredicates,
+  getActiveTraceContext,
+  instrumentSource,
+  parseTraceparent,
+  readSafePath,
+  runWithTraceContext,
+} from "../index.js";
 
 describe("@ensemble-airlock/observe-node safety and AST instrumentation", () => {
   it("readSafePath reads plain data, skips JS getters (zero side effects), and blocks prototype/env access", () => {
@@ -65,5 +73,17 @@ const normalize = (s: string) => {
     assert.match(res.code, /__airlockObserveEnter\?\.\("src\/checkout\/validate\.ts", "CheckoutService\.saveOrder"/);
     assert.match(res.code, /__ap\?\.onReturn\(__ar\)/);
     assert.match(res.code, /__ap\?\.onThrow\(__ae\)/);
+  });
+
+  it("parses W3C traceparent and propagates AsyncLocalStorage trace context", () => {
+    const parsed = parseTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    assert.deepEqual(parsed, {
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      parentSpanId: "00f067aa0ba902b7",
+    });
+    assert.equal(parseTraceparent("invalid"), null);
+
+    const seen = runWithTraceContext(parsed!, () => getActiveTraceContext());
+    assert.equal(seen?.traceId, "4bf92f3577b34da6a3ce929d0e0e4736");
   });
 });
